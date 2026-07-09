@@ -68,7 +68,7 @@ typedef struct _to {
 	uid_t uid;
 	gid_t gid;
 	struct _to *next;
-	} recipient;
+    } recipient;
 
 static char * configfile = SYSCONFDIR"/"SYSCONFBASENAME;
 static uid_t uid = (uid_t)(-1);
@@ -792,17 +792,17 @@ void retrieve_data()
   if(free_recipients()) {
      if(always_refuse)
        print(502, "failed to deliver message.");
-  else
+     else
        print(250, "accepted for delivery.");
      }
   else {
      if(always_refuse)
        print(502, "failed to deliver message.");
      else {
-    size = 0;
-    print(451, "failed to deliver message.");
+       size = 0;
+       print(451, "failed to deliver message.");
+     }
   }
-}
 }
 
 void newid()
@@ -930,7 +930,7 @@ int main(int argc, char * * argv)
   char spf_answer[BUFSIZE+1];
   char spf_logtext[BUFSIZE+1];
   spf_header[0] = 0;
-
+      
   while ((c = getopt(argc, argv, "Vc:")) != -1)
    switch (c)
     {
@@ -944,10 +944,10 @@ int main(int argc, char * * argv)
       usage();
       return 1;
     }
-                                                                                
+
   argc -= optind;
   argv += optind;
-                                                                                
+
   if (argc != 0)
     usage();
 
@@ -1086,9 +1086,9 @@ int main(int argc, char * * argv)
 		
 		if(spf_header[0] == 0) sprintf(spf_header, "Received-SPF: %s", spf_result_str);
 		
-              domain = strrchr(mail, '@');	/* point to sender's domain name */
+	        domain = strrchr(mail, '@');	/* point to sender's domain name */
 	        if(domain) domain++;
-              print(250, "sender OK");
+	        print(250, "sender OK");
 		
               }
               else

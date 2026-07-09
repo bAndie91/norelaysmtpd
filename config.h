@@ -12,5 +12,4 @@ int always_refuse = 0;
 int auto_mkmaildir = 0;
 int do_catchall = 0;
 
-// static char * catchall_localpart = "CatchAll";
-#define CATCHALL_LOCALPART "CatchAll"
+#define CATCHALL_LOCALPART "catchall"
