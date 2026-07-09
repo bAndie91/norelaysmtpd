@@ -151,7 +151,7 @@ unsigned int strmatch(const char *s, const char *startmatch, const char *fmt, ..
 
 char * strdupab(const char *s)
 {
-  char *r = strdub(s);
+  char *r = strdup(s);
   if(r == NULL) abort();
   return r;
 }
@@ -688,7 +688,7 @@ bool samefile(const char *f1, const char *f2)
   return (f1s.st_dev == f2s.st_dev) && (f1s.st_ino == f2s.st_ino);
 }
 
-bool in_recipients(char *to)
+bool in_recipients(const char *to)
 {
   // FIXME: it considers 2 rcpt to addresses the same if both redirected to the same catch-all maildirs, so the catch-all mailbox will get only 1 copy with no indication that it's sent to multiple (eg. Bcc) recipients.
 
@@ -713,7 +713,7 @@ bool add_recipient(const char *rcpt_to_addr)
   char localpart[BUFSIZE + 1];
   char *domainpart_lc = NULL;
   char comm[BUFSIZE + 1];
-  char final_to_addr[BUFSIZE + 1];
+  char final_to_addr[BUFSIZE + 3];
   recipient *r = NULL;
   int fd = -1;
   struct stat stats;
@@ -1147,7 +1147,7 @@ start_results:
   {
     line_no++;
     if (line_no == 1)
-      snprintf(result_str, 10, "%s", outbuf);
+      snprintf(result_str, 10, "%s", outbuf);  // truncation is acceptable here
     else if (line_no == 2)
       sprintf(answer, "%s", outbuf);
     else if (line_no == 3)
