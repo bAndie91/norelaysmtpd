@@ -156,6 +156,16 @@ char * strdupab(const char *s)
   return r;
 }
 
+int snprintfab(char *dst, size_t size, const char * fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	int r = vsnprintf(dst, size, fmt, args);
+	va_end(args);
+	if(r >= size) abort();
+	return r;
+}
+
 #ifdef SQLITE
 bool open_db()
 {
@@ -680,6 +690,8 @@ bool samefile(const char *f1, const char *f2)
 
 bool in_recipients(char *to)
 {
+  // FIXME: it considers 2 rcpt to addresses the same if both redirected to the same catch-all maildirs, so the catch-all mailbox will get only 1 copy with no indication that it's sent to multiple (eg. Bcc) recipients.
+
   recipient *r = recipients;
 
   while (r)
@@ -701,7 +713,7 @@ bool add_recipient(const char *rcpt_to_addr)
   char localpart[BUFSIZE + 1];
   char *domainpart_lc = NULL;
   char comm[BUFSIZE + 1];
-  char *final_to_addr;
+  char final_to_addr[BUFSIZE + 1];
   recipient *r = NULL;
   int fd = -1;
   struct stat stats;
@@ -732,7 +744,7 @@ bool add_recipient(const char *rcpt_to_addr)
   drop_privileges();
 
   /* save original Recipient */
-  final_to_addr = strdupab(rcpt_to_addr);
+  strcpy(final_to_addr, rcpt_to_addr);
 
 // note, goto here should be in dropped privileges state.
 stat_maildir:
@@ -803,7 +815,7 @@ stat_maildir:
       if (auto_mkmaildir)
       {
         /* unsafe chars here (single- and double-quote, space, slash, dollar-sign, backtick) are rejected in |final_to_addr|, so we're good to go */
-        snprintf(comm, BUFSIZE, "/bin/bash -c '/usr/bin/install -v -o nobody -g mailadmin -m 0750 -d ./\"%s\"/{,new,cur,tmp} >&2'", final_to_addr);
+        snprintfab(comm, BUFSIZE, "/bin/bash -c '/usr/bin/install -v -o nobody -g mailadmin -m 0750 -d ./\"%s\"/{,new,cur,tmp} >&2'", final_to_addr);
         raise_privileges();
         if (system(comm) == 0)
         {
@@ -833,7 +845,7 @@ stat_maildir:
   }
   drop_privileges();
 
-  snprintf(mailbox, BUFSIZE, "%s/tmp/%s-XXXXXX", final_to_addr, id);
+  snprintfab(mailbox, BUFSIZE, "%s/tmp/%s-XXXXXX", final_to_addr, id);
   impersonate(stats.st_uid, stats.st_gid);
   fd = mkstemp(mailbox);
   if (fd >= 0)
@@ -866,7 +878,7 @@ stat_maildir:
     return false;
   }
   r->rcpt_to = rcpt_to_addr;
-  r->email = final_to_addr;
+  r->email = strdupab(final_to_addr);
   r->mboxname = strdup(mailbox);
   if(r->mboxname == NULL)
   {
@@ -935,9 +947,9 @@ bool free_recipients()
         do
         {
           if (try == 0)
-            snprintf(mailbox, BUFSIZE, "%s/new/%s", r->email, id);
+            snprintfab(mailbox, BUFSIZE, "%s/new/%s", r->email, id);
           else
-            snprintf(mailbox, BUFSIZE, "%s/new/%s-%d", r->email, id, try);
+            snprintfab(mailbox, BUFSIZE, "%s/new/%s-%d", r->email, id, try);
           try++;
         } while ((failed_linking = ((link(r->mboxname, mailbox) != 0)) && (try < MAXTRY)));
 
@@ -958,6 +970,8 @@ bool free_recipients()
     }
     if (r->email)
       free(r->email);
+    if (r->rcpt_to)
+      free(r->rcpt_to);
 
     r = r->next;
     free(t);
