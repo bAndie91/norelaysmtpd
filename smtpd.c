@@ -517,7 +517,6 @@ int parse_line(char *line, char **param)
   return v;
 }
 
-/* maybe use later:
 char *lowercase(char *s)
 {
   size_t i = 0;
@@ -528,7 +527,6 @@ char *lowercase(char *s)
 
   return s;
 }
-*/
 
 int valid(const char *address)
 {
@@ -557,11 +555,10 @@ char *extract_email(char *param)
     return NULL;
   }
 
-  // earlier, it transformed email address to all-lowercase.
+  // in earlier code versions, it transformed email address to all-lowercase.
   // but RFC allows email address local part to be case-sensitive (alas virtually nobody assumes this; we do).
-  // and domain names, in domain part, are already handled gracefully by the DNS-related programms.
-  // altough later in the filesystem-related subroutines, we may transform the letter casing,
-  // but just for filesystems paths derived from email addresses.
+  // the domain name part is already handled gracefully by the DNS-related programms;
+  // altough later in the filesystem-related subroutine, we transform it to lowercase,
   return strdup(bra);
 }
 
@@ -589,7 +586,7 @@ bool str_startswith(const char * s, const char * lead)
 
 void suspicious(const char *line)
 {
-  if(str_startswith(line, "GET / HTTP/1"))
+  if(str_startswith(line, "GET / HTTP/"))
   {
     // bail out immediately if client thinks we are a web server.
     abort();
@@ -681,7 +678,7 @@ bool in_recipients(char *to)
   {
     if (samefile(to, r->email))
     {
-      syslog(LOG_INFO, "duplicate message: helo=%s [%s], localport=%s, id=%s, mail_from=<%s>, to=<%s>, delivered-to=<%s>", helo, peer, myport, id, mail, to, r->email);
+      syslog(LOG_INFO, "duplicate message: helo=%s [%s], localport=%s, id=%s, mail_from=<%s>, rcpt_to=<%s>, dlvr_to=<%s>", helo, peer, myport, id, mail, to, r->email);
       return true;
     }
     r = r->next;
@@ -690,20 +687,20 @@ bool in_recipients(char *to)
   return false;
 }
 
-bool add_recipient(char *to)
+bool add_recipient(const char *rcpt_to_addr)
 {
   char mailbox[BUFSIZE + 1];
   char localpart[BUFSIZE + 1];
-  char *domainpart = NULL;
+  char *domainpart_lc = NULL;
   char comm[BUFSIZE + 1];
-  char *rcpt_to;
+  char *final_to_addr;
   recipient *r = NULL;
   int fd = -1;
   struct stat stats;
 
-  if (strspn(to, SAFECHARS) != strlen(to)) // characters not allowed in mailboxes names
+  if (strspn(rcpt_to_addr, SAFECHARS) != strlen(rcpt_to_addr)) // characters not allowed in mailboxes names
   {
-    syslog(LOG_WARNING, "invalid char in RCPT TO: '%s'", to);
+    syslog(LOG_WARNING, "invalid char in RCPT TO: '%s'", rcpt_to_addr);
     print(553, "rejected");
     return false;
   }
@@ -717,8 +714,9 @@ bool add_recipient(char *to)
 
   raise_privileges(); /* we must raise privileges because our default user may not be allowed to stat() mailboxes */
 
-  if (in_recipients(to))
+  if (in_recipients(rcpt_to_addr))
   {
+    /* a file for this recipient is already opened */
     drop_privileges();
     print(250, "recipient OK");
     return false;
@@ -726,18 +724,26 @@ bool add_recipient(char *to)
   drop_privileges();
 
   /* save original Recipient */
-  rcpt_to = strdup(to);
-
-stat:
-
-  strcpy(localpart, to);
-  domainpart = strrchr(localpart, '@');
-  if (domainpart)
-  {
-    localpart[domainpart - localpart] = '\0';
-    domainpart++;
+  final_to_addr = strdup(rcpt_to_addr);
+  if (final_to_addr == NULL) {
+    // can not callocate memory.
+    abort();
   }
-  // debug//fprintf(stderr, "[%s] [%s] [%s]\n", to, localpart, domainpart);
+
+// note, goto here should be in dropped privileges state.
+stat_maildir:
+
+  strcpy(localpart, final_to_addr);  // |localpart| is a copy of |final_to_addr| recipient address here.
+  domainpart_lc = strrchr(localpart, '@');  // |domainpart_lc| is the substring of |localpart| starting from the last "@" to the end, here.
+  if (domainpart_lc)
+  {
+    localpart[domainpart_lc - localpart] = '\0';  // |localpart| is the recipient email's local part now. user-input case preserved.
+    domainpart_lc++;  // |domainpart_lc| is the email's domain part here, user-input case preserved.
+    lowercase(domainpart_lc); // |domainpart_lc| is the email's domain part in lowercase.
+    sprintf(final_to_addr, "%s@%s", localpart, domainpart_lc);
+  }
+  // debug//fprintf(stderr, "rcpt to = '%s', final to = '%s', localpart = '%s', domain_lc = '%s'\n", rcpt_to_addr, final_to_addr, localpart, domainpart_lc);
+  // |domainpart_lc| is either NULL or the email's domain part in lowercase from now on.
 
   raise_privileges();
 
@@ -757,7 +763,8 @@ stat:
       setenv("SMTPD_PEER_IP", peer ? peer : "", 1);
       setenv("SMTPD_HELO", helo ? helo : "", 1);
       setenv("SMTPD_MAIL_FROM", mail ? mail : "", 1);
-      setenv("SMTPD_RCPT_TO", to ? to : "", 1);
+      setenv("SMTPD_RCPT_TO", rcpt_to_addr, 1);
+      setenv("SMTPD_TO", final_to_addr, 1);
       setenv("SMTPD_MYIP", myip, 1);
       setenv("SMTPD_MYPORT", myport, 1);
       setenv("SMTPD_CLIENT_TLS_INFO", peer_tls_info ? peer_tls_info : "", 1);
@@ -771,7 +778,7 @@ stat:
       /* parent process: wait for hook to complete */
       waitpid(hook_pid, &hook_status, 0);
       if (!(WIFEXITED(hook_status) && WEXITSTATUS(hook_status) == 0))
-        syslog(LOG_WARNING, "check_mailbox_prehook_cmd error %d (signal %d) for to=<%s>", WEXITSTATUS(hook_status), WTERMSIG(hook_status), to);
+        syslog(LOG_WARNING, "check_mailbox_prehook_cmd error %d (signal %d) for rcpt_to=<%s>, dlvr_to=<%s>", WEXITSTATUS(hook_status), WTERMSIG(hook_status), rcpt_to_addr, final_to_addr);
     }
     else
     {
@@ -781,37 +788,39 @@ stat:
     }
   }
 
-  if (stat(to, &stats) != 0)
+  if (stat(final_to_addr, &stats) != 0)
   {
     unsigned int code;
     drop_privileges();
     code = (errno == ENOENT) ? 550 : 451;
-    syslog(LOG_INFO, "%s helo=%s [%s]: localport=%s, mail_from=<%s>, to=<%s>: %s", code == 550 ? "catch" : "reject", helo, peer, myport, mail, to, code == 550 ? "no such mailbox" : strerror(errno));
+    syslog(LOG_INFO, "%s helo=%s [%s]: localport=%s, mail_from=<%s>, rcpt_to=<%s>, dlvr_to=<%s>: %s", code == 550 ? "catch" : "reject", helo, peer, myport, mail, rcpt_to_addr, final_to_addr, code == 550 ? "no such mailbox" : strerror(errno));
     if (code == 550)
     {
       if (auto_mkmaildir)
       {
-        /* unsafe chars here (single- and double-quote, space, slash) are rejected in <to>, so we're good to go */
-        snprintf(comm, BUFSIZE, "/bin/bash -c '/usr/bin/install -v -o nobody -g mailadmin -m 0750 -d ./\"%s\"/{,new,cur,tmp} >&2'", to);
+        /* unsafe chars here (single- and double-quote, space, slash, dollar-sign, backtick) are rejected in |final_to_addr|, so we're good to go */
+        snprintf(comm, BUFSIZE, "/bin/bash -c '/usr/bin/install -v -o nobody -g mailadmin -m 0750 -d ./\"%s\"/{,new,cur,tmp} >&2'", final_to_addr);
         raise_privileges();
         if (system(comm) == 0)
         {
           drop_privileges();
-          goto stat;
+          goto stat_maildir;
         }
         drop_privileges();
       }
-      else if (strcmp(to, CATCHALL_LOCALPART) != 0 && do_catchall)
+      else if (do_catchall)
       {
-        if (strcmp(localpart, CATCHALL_LOCALPART) != 0)
-        { // try CatchAll@RealDoma.in
-          sprintf(to, "%s@%s", CATCHALL_LOCALPART, domainpart);
-          goto stat;
+        if (!EQ(localpart, CATCHALL_LOCALPART) && domainpart_lc)
+        {
+          // try per-domain <CatchAll@example.net> address
+          sprintf(final_to_addr, "%s@%s", CATCHALL_LOCALPART, domainpart_lc);
+          goto stat_maildir;
         }
-        else
-        { // try global CatchAll
-          sprintf(to, "%s", CATCHALL_LOCALPART);
-          goto stat;
+        else if (!EQ(final_to_addr, CATCHALL_LOCALPART))
+        {
+          // try global <CatchAll> address
+          sprintf(final_to_addr, "%s", CATCHALL_LOCALPART);
+          goto stat_maildir;
         }
       }
     }
@@ -820,7 +829,7 @@ stat:
   }
   drop_privileges();
 
-  snprintf(mailbox, BUFSIZE, "%s/tmp/%s-XXXXXX", to, id);
+  snprintf(mailbox, BUFSIZE, "%s/tmp/%s-XXXXXX", final_to_addr, id);
   impersonate(stats.st_uid, stats.st_gid);
   fd = mkstemp(mailbox);
   if (fd >= 0)
@@ -835,10 +844,10 @@ stat:
   }
 
 #if SQLITE
-  update_db(to);
-  if (!check_recipient(to))
+  update_db(rcpt_to_addr);
+  if (!check_recipient(rcpt_to_addr))
   {
-    syslog(LOG_INFO, "greylisted helo=%s [%s]: mail_from=<%s>, to=<%s>", helo, peer, mail, to);
+    syslog(LOG_INFO, "greylisted helo=%s [%s]: mail_from=<%s>, rcpt_to=<%s>", helo, peer, mail, rcpt_to_addr);
     print(450, "you are being put on waiting list, come back later");
     deferred_recipients++;
     return false;
@@ -852,8 +861,8 @@ stat:
     print(451, "memory error while opening mailbox");
     return false;
   }
-  r->email = to;
-  r->rcpt_to = rcpt_to;
+  r->rcpt_to = rcpt_to_addr;
+  r->email = final_to_addr;
   r->mboxname = strdup(mailbox);
   if(r->mboxname == NULL)
   {
@@ -865,7 +874,7 @@ stat:
   r->mailbox = fdopen(fd, "w");
   if(r->mailbox == NULL)
   {
-    syslog(LOG_ERR, "fdopen %d, to=<%s> : %s", fd, to, strerror(errno));
+    syslog(LOG_ERR, "fdopen %d, rcpt_to=<%s>, dlvr_to=<%s> : %s", fd, rcpt_to_addr, final_to_addr, strerror(errno));
     print(451, "system error while opening mailbox");
     free(r->mboxname);
     free(r);
@@ -935,9 +944,9 @@ bool free_recipients()
       if (size)
       {
         if (ok_write && ok_close && ok_link)
-          syslog(LOG_INFO, "message delivered: helo=%s [%s], localport=%s, id=%s, mail_from=<%s>, to=<%s>, size=%lu", helo, peer, myport, id, mail, r->email, size);
+          syslog(LOG_INFO, "message delivered: helo=%s [%s], localport=%s, id=%s, mail_from=<%s>, rcpt_to=<%s>, dlvr_to=<%s>, size=%lu", helo, peer, myport, id, mail, r->rcpt_to, r->email, size);
         else
-          syslog(LOG_INFO, "failed to deliver message: helo=%s [%s], localport=%s, id=%s, mail_from=<%s>, to=<%s>, size=%lu: %s", helo, peer, myport, id, mail, r->email, size, strerror(errno));
+          syslog(LOG_INFO, "failed to deliver message: helo=%s [%s], localport=%s, id=%s, mail_from=<%s>, rcpt_to=<%s>, dlvr_to=<%s>, size=%lu: %s", helo, peer, myport, id, mail, r->rcpt_to, r->email, size, strerror(errno));
       }
       unlink(r->mboxname);
       drop_privileges();
