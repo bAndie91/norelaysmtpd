@@ -130,6 +130,7 @@ static char *spfquery_accepted_codes = "1257";
 // code 0 may occour on unexpected exceptions in spfquery
 
 char *peer;
+char *initial_peer;
 char myip[16];
 char myport[6];
 char *peer_tls_info;
@@ -146,6 +147,13 @@ unsigned int strmatch(const char *s, const char *startmatch, const char *fmt, ..
   int matched = vsscanf(scanstr, fmt, varargs);
   va_end(varargs);
   return matched;
+}
+
+char * strdupab(const char *s)
+{
+  char *r = strdub(s);
+  if(r == NULL) abort();
+  return r;
 }
 
 #ifdef SQLITE
@@ -324,7 +332,7 @@ void configure()
         }
         else if (strcmp(key, "maildirs") == 0)
         {
-          mailboxes = strdup(value);
+          mailboxes = strdupab(value);
         }
         else if (strcmp(key, "check_mailbox_prehook_cmd") == 0)
         {
@@ -341,13 +349,13 @@ void configure()
             exit(1);
           }
           syslog(LOG_DEBUG, "check_mailbox_prehook_cmd path: %s", resolved_path);
-          check_mailbox_prehook_cmd = strdup(resolved_path);
+          check_mailbox_prehook_cmd = strdupab(resolved_path);
         }
         else
 #ifdef SQLITE
         if (strcmp(key, "database") == 0)
         {
-          dbpath = strdup(value);
+          dbpath = strdupab(value);
         }
         else if (strcmp(key, "greylist") == 0)
         {
@@ -425,7 +433,7 @@ void configure()
         }
         else if (strcmp(key, "spfquery_accepted_codes") == 0)
         {
-          spfquery_accepted_codes = strdup(value);
+          spfquery_accepted_codes = strdupab(value);
         }
       }
     }
@@ -559,7 +567,7 @@ char *extract_email(char *param)
   // but RFC allows email address local part to be case-sensitive (alas virtually nobody assumes this; we do).
   // the domain name part is already handled gracefully by the DNS-related programms;
   // altough later in the filesystem-related subroutine, we transform it to lowercase,
-  return strdup(bra);
+  return strdupab(bra);
 }
 
 void delay()
@@ -724,11 +732,7 @@ bool add_recipient(const char *rcpt_to_addr)
   drop_privileges();
 
   /* save original Recipient */
-  final_to_addr = strdup(rcpt_to_addr);
-  if (final_to_addr == NULL) {
-    // can not callocate memory.
-    abort();
-  }
+  final_to_addr = strdupab(rcpt_to_addr);
 
 // note, goto here should be in dropped privileges state.
 stat_maildir:
@@ -1049,7 +1053,6 @@ void cleanup()
   esmtp = false;
   size = 0;
   newid();
-  // TODO probably need to reset peer and/or myport (to allow subsequent XCLIENT commands)
 }
 
 void usage()
@@ -1270,6 +1273,7 @@ int main(int argc, char **argv)
 
   if (peer != NULL)
   {
+    initial_peer = strdupab(peer);
     syslog(LOG_INFO, "connection from [%s] localport=%s", peer, myport);
 #ifdef SQLITE
     open_db();
@@ -1298,7 +1302,7 @@ int main(int argc, char **argv)
             syslog(LOG_NOTICE, "update HELO name: helo=%s [%s] localport=%s: %s", helo, peer, myport, param);
             free(helo);
           }
-          helo = strdup(param);
+          helo = strdupab(param);
           print(250, mailname);
         }
         else
@@ -1313,7 +1317,7 @@ int main(int argc, char **argv)
             syslog(LOG_NOTICE, "update EHLO name: helo=%s [%s] localport=%s: %s", helo, peer, myport, param);
             free(helo);
           }
-          helo = strdup(param);
+          helo = strdupab(param);
           esmtp = 1;
           print_cont(250, mailname);
           print(250, "8BITMIME");
@@ -1360,7 +1364,7 @@ int main(int argc, char **argv)
         else
         {
           /* TODO generalize, put trusted remote IPs in config parameters */
-          if (EQ(peer, "127.0.0.1"))
+          if (EQ(initial_peer, "127.0.0.1"))
           {
 /* optional "IPv6:" prefix, and "[" and "]" */
 #define XCLIENT_ADDR_MAXLEN (INET6_ADDRSTRLEN + 5 + 2)
@@ -1393,7 +1397,7 @@ int main(int argc, char **argv)
           }
           else
           {
-            syslog(LOG_WARNING, "failed XCLIENT command: helo=%s [%s] localport=%s: peer not trusted, params: %s", helo, peer, myport, param);
+            syslog(LOG_WARNING, "failed XCLIENT command: helo=%s [%s] localport=%s: peer not trusted, params: %s", helo, initial_peer, myport, param);
             print(550, "not trusted.");
           }
         }
@@ -1454,7 +1458,7 @@ int main(int argc, char **argv)
           else if (accept_bounces && EQ(mail_from, "<>"))
           {
             // it's a bounce and we want it
-            mail = strdup("");
+            mail = strdupab("");
             print(250, "gimme that bounce");
           }
           else
