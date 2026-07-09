@@ -3,4 +3,7 @@
 
 const char * getpackageversion();
 
+#define PROGRAMNAME "norelaysmtpd"
+#define NORELAYSMTPD_FORK_VERSION "0.2.5"
+
 #endif

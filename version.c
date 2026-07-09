@@ -3,10 +3,13 @@
 #include <string.h>
 #include <ctype.h>
 
+/*
 static char versiontag[] = "@(#) $URL: http://dev.ezix.org/source/packages/smtpd/releases/T.00.02/version.c $ >";
+*/
 
 const char *getpackageversion()
 {
+/*
   char * releasename = NULL;
   char * lastslash = NULL;
 
@@ -30,4 +33,8 @@ const char *getpackageversion()
     free(releasename);
     return "unknown";
   }
+*/
+
+  return NORELAYSMTPD_FORK_VERSION;
+
 }
