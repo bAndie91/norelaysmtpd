@@ -79,14 +79,41 @@ If set to 1, reject all incoming emails with SMTP error 502. Useful for maintena
 Default is 0.
 .TP
 \fBmkmailbox\fR
-If set to 1, automatically create mailbox directories if they don't exist. If set to 0, only deliver to existing mailboxes.
+If set to 1, automatically create mailbox directories if they don't exist.
+If set to 0, only deliver to existing mailboxes.
 
 Default is 0.
+Deprecated in favour of \fBcheck_mailbox_prehook_cmd\fR.
 .TP
 \fBcheck_mailbox_prehook_cmd\fR
-Path to a command to run before checking the existence of each mailbox. The command receives environment variables: SMTPD_PEER_IP, SMTPD_HELO, SMTPD_MAIL_FROM, SMTPD_RCPT_TO, SMTPD_MYIP, SMTPD_MYPORT, SMTPD_CLIENT_TLS_INFO, SMTPD_MAILBOXES_DIR.
+Path to a command to run before checking the existence of each mailbox.
+The command receives environment variables:
+.RS
+.TP
+.B SMTPD_PEER_IP
+.TP
+.B SMTPD_HELO
+.TP
+.B SMTPD_MAIL_FROM
+.TP
+.B SMTPD_RCPT_TO
+Original email address in \fBRCPT TO\fR command.
+.TP
+.B SMTPD_TO
+Mailbox name which is currently checked.
+.TP
+.B SMTPD_MYIP
+.TP
+.B SMTPD_MYPORT
+.TP
+.B SMTPD_CLIENT_TLS_INFO
+.TP
+.B SMTPD_MAILBOXES_DIR
+.RE
 
+.RS
 No default (disabled).
+.RE
 .TP
 \fBaccept_bounces\fR
 If set to "yes", accept bounce emails (MAIL FROM:<>). If set to "no", reject them.
@@ -94,14 +121,39 @@ If set to "yes", accept bounce emails (MAIL FROM:<>). If set to "no", reject the
 Default is yes.
 .TP
 \fBspf_fail_as_permanent_error\fR
-If set to "yes", SPF failures (code 3) cause SMTP 5xx errors. If set to "no", they cause SMTP 4xx errors.
+If set to "yes", SPF failures (code 3) cause SMTP permanent (5xx) errors.
+If set to "no", they cause SMTP temporary (4xx) errors.
 
 Default is no.
 .TP
 \fBspfquery_accepted_codes\fR
-String of SPF result codes that are accepted. Do not include "3" (fail). Code meanings: 1=pass, 2=softfail, 4=neutral, 5=temperror, 7=none.
+String of SPF result codes that are accepted.
+Code meanings:
 
-Default is 1257.
+.RS
+.TP
+\fB1\fR neutral: The sender domain explicitly makes no assertion about the ip-address.
+.TP
+\fB2\fR pass: The ip-address is authorized to send mail.
+.TP
+\fB3\fR fail: The ip-address is unauthorized to send mail. Do not include.
+.TP
+\fB4\fR softfail: The ip-address is not authorized to send mail for the sender domain, but the sender domain cannot or does not wish to make a strong assertion that no such mail can ever come from it.
+.TP
+\fB5\fR none: No SPF record was found.
+.TP
+\fB6\fR temperror: A transient error occurred (e.g. failure to reach a DNS server).
+.TP
+\fB7\fR permerror: One or more SPF records could not be interpreted.
+.TP
+\fB8\fR custom code added by spfquery wrapper script: no such domain.
+.TP
+\fB0\fR other errors, e.g. can not parse SPF record, system error.
+.RE
+
+.RS
+Default is "\f(CW1257\fR", ie. neutral, pass, none, and permerror.
+.RE
 .SH "NOTES"
 .TP
 \fBmaildirs\fR
