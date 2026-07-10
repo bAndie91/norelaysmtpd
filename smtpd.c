@@ -152,7 +152,10 @@ unsigned int strmatch(const char *s, const char *startmatch, const char *fmt, ..
 char * strdupab(const char *s)
 {
   char *r = strdup(s);
-  if(r == NULL) abort();
+  if(r == NULL) {
+    syslog(LOG_CRIT, "strdup: insufficient memory while allocating %u bytes.", strlen(s));
+    abort();
+  }
   return r;
 }
 
@@ -162,7 +165,10 @@ int snprintfab(char *dst, size_t size, const char * fmt, ...)
 	va_start(args, fmt);
 	int r = vsnprintf(dst, size, fmt, args);
 	va_end(args);
-	if(r >= size) abort();
+	if(r >= size) {
+		syslog(LOG_CRIT, "snprintf: buffer too small (%u) to write %u bytes.", size, r);
+		abort();
+	}
 	return r;
 }
 
