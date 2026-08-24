@@ -159,7 +159,7 @@ char * strdupab(const char *s)
 {
   char *r = strdup(s);
   if(r == NULL) {
-    syslog(LOG_CRIT, "strdup: insufficient memory while allocating %u bytes.", strlen(s));
+    syslog(LOG_CRIT, "strdup: insufficient memory while allocating %lu bytes.", strlen(s));
     abort();
   }
   return r;
@@ -172,7 +172,7 @@ int snprintfab(char *dst, size_t size, const char * fmt, ...)
 	int r = vsnprintf(dst, size, fmt, args);
 	va_end(args);
 	if(r >= size) {
-		syslog(LOG_CRIT, "snprintf: buffer too small (%u) to write %u bytes.", size, r);
+		syslog(LOG_CRIT, "snprintf: buffer too small (%lu) to write %u bytes.", size, r);
 		abort();
 	}
 	return r;
@@ -1158,8 +1158,12 @@ start_results:
   else
   {
     line_no++;
-    if (line_no == 1)
-      snprintf(result_str, 10, "%s", outbuf);  // truncation is acceptable here
+    if (line_no == 1) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+      snprintf(result_str, 10, "%s", outbuf);
+#pragma GCC diagnostic pop
+    }
     else if (line_no == 2)
       sprintf(answer, "%s", outbuf);
     else if (line_no == 3)
