@@ -21,8 +21,14 @@
 #include <limits.h>
 
 #include "config.h"
-#include "version.h"
 
+// begin helper macros
+#define _STR(x) #x
+#define STR(x) _STR(x)
+// end helper macros
+
+#define PROGRAMNAME "norelaysmtpd"
+#define VERSION_STR STR(VERSION)
 #define BUFSIZE 256
 #define DEF_TIMEOUT 300
 #define DEF_OLD 30
@@ -672,7 +678,7 @@ void trace_headers(recipient *r)
   fprintf(r->mailbox, "Delivered-To: %s\r\n", r->email);
   fprintf(r->mailbox, "Received: from helo=%s [%s]\r\n", helo, peer);
   fprintf(r->mailbox, "\tusing %s\r\n", peer_tls_info);
-  fprintf(r->mailbox, "\tby %s [%s]:%s with %s (%s %s) id %s\r\n", hostname, myip, myport, esmtp ? "ESMTP" : "SMTP", PROGRAMNAME, getpackageversion(), id);
+  fprintf(r->mailbox, "\tby %s [%s]:%s with %s (%s %s) id %s\r\n", hostname, myip, myport, esmtp ? "ESMTP" : "SMTP", PROGRAMNAME, VERSION_STR, id);
   fprintf(r->mailbox, "\tfor %s; %s", r->rcpt_to, date);
 
   if (spf_header[0] != 0)
@@ -1244,7 +1250,7 @@ int main(int argc, char **argv)
 
   if (version)
   {
-    printf("%s\n", getpackageversion());
+    printf("%s\n", VERSION_STR);
     exit(0);
   }
 
