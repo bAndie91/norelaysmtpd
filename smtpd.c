@@ -1050,7 +1050,7 @@ void retrieve_data()
     if (always_refuse)
       print(502, "failed to deliver message.");
     else
-      print(250, "accepted for delivery.");
+      printf(250, "accepted for delivery. id=%s", id);
   }
   else
   {
@@ -1066,7 +1066,10 @@ void retrieve_data()
 
 void newid()
 {
-  snprintf(id, sizeof(id), "%lx-%x", time(NULL), getpid());
+  const char charset[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+	srandom(time(NULL));
+  #define RANDOM_CHAR (charset[random() % (sizeof charset - 1)])
+  snprintf(id, sizeof(id), "%lx-%x%c%c%c%c", time(NULL), getpid(), RANDOM_CHAR, RANDOM_CHAR, RANDOM_CHAR, RANDOM_CHAR);
 }
 
 void cleanup()
