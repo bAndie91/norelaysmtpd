@@ -567,6 +567,8 @@ char *extract_email(char *param)
 {
   char *bra = NULL;
   char *cket = NULL;
+  char *email = NULL;
+  size_t len = 0;
 
   bra = strchr(param, '<');
   cket = strchr(param, '>');
@@ -579,9 +581,19 @@ char *extract_email(char *param)
 
   *cket = '\0';
   bra++;
-  if (!valid(bra)) // check if what we extracted looks like an e-mail address
+  email = strdupab(bra);
+
+  // "example.net." is the same domain as "example.net" (the trailing dot is the DNS root label), so
+  // drop exactly one: everything downstream (SPF, greylisting, mailbox lookup, logs) then sees a single spelling.
+  // a second trailing dot would be an empty label, ie. a malformed domain name: rejected below.
+  len = strlen(email);
+  if (len > 0 && email[len - 1] == '.')
+    email[--len] = '\0';
+
+  if (!valid(email) || (len > 0 && email[len - 1] == '.')) // check if what we extracted looks like an e-mail address
   {
     *cket = '>'; // it doesn't: put everything back in place and exit
+    free(email);
     return NULL;
   }
 
@@ -589,7 +601,7 @@ char *extract_email(char *param)
   // but RFC allows email address local part to be case-sensitive (alas virtually nobody assumes this; we do).
   // the domain name part is already handled gracefully by the DNS-related programms;
   // altough later in the filesystem-related subroutine, we transform it to lowercase,
-  return strdupab(bra);
+  return email;
 }
 
 void delay()
@@ -724,6 +736,7 @@ bool add_recipient(const char *rcpt_to_addr)
   char mailbox[BUFSIZE + 1];
   char localpart[BUFSIZE + 1];
   char *domainpart_lc = NULL;
+  char *at = NULL;
   char comm[BUFSIZE + 1];
   char final_to_addr[BUFSIZE + 3];
   recipient *r = NULL;
@@ -744,9 +757,16 @@ bool add_recipient(const char *rcpt_to_addr)
     return false;
   }
 
+  /* canonical form of the recipient: domain part in lowercase, local part's case preserved. */
+  strcpy(final_to_addr, rcpt_to_addr);
+  at = strrchr(final_to_addr, '@');
+  if (at)
+    lowercase(at + 1);
+
   raise_privileges(); /* we must raise privileges because our default user may not be allowed to stat() mailboxes */
 
-  if (in_recipients(rcpt_to_addr))
+  /* the duplicate check stat()s the mailbox, so it must be given the canonical (on-disk) name */
+  if (in_recipients(final_to_addr))
   {
     /* a file for this recipient is already opened */
     drop_privileges();
@@ -754,9 +774,6 @@ bool add_recipient(const char *rcpt_to_addr)
     return false;
   }
   drop_privileges();
-
-  /* save original Recipient */
-  strcpy(final_to_addr, rcpt_to_addr);
 
 // note, goto here should be in dropped privileges state.
 stat_maildir:
@@ -766,9 +783,7 @@ stat_maildir:
   if (domainpart_lc)
   {
     localpart[domainpart_lc - localpart] = '\0';  // |localpart| is the recipient email's local part now. user-input case preserved.
-    domainpart_lc++;  // |domainpart_lc| is the email's domain part here, user-input case preserved.
-    lowercase(domainpart_lc); // |domainpart_lc| is the email's domain part in lowercase.
-    sprintf(final_to_addr, "%s@%s", localpart, domainpart_lc);
+    domainpart_lc++;  // |domainpart_lc| is the email's domain part here; it's already in lowercase as |final_to_addr| is canonical.
   }
   // debug//fprintf(stderr, "rcpt to = '%s', final to = '%s', localpart = '%s', domain_lc = '%s'\n", rcpt_to_addr, final_to_addr, localpart, domainpart_lc);
   // |domainpart_lc| is either NULL or the email's domain part in lowercase from now on.
@@ -1050,7 +1065,11 @@ void retrieve_data()
     if (always_refuse)
       print(502, "failed to deliver message.");
     else
-      printf(250, "accepted for delivery. id=%s", id);
+    {
+      char reply[BUFSIZE + 1];
+      snprintfab(reply, sizeof(reply), "accepted for delivery. id=%s", id);
+      print(250, reply);
+    }
   }
   else
   {
