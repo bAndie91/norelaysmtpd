@@ -36,6 +36,9 @@
 #define MAXTRY 3
 #define SAFECHARS "@0123456789+-.,_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
+#define DATE_FMT "%a, %d %b %Y %H:%M:%S %z" /* RFC 5322 date-time */
+#define DATE_LEN (sizeof("Thu, 01 Jan 1970 00:00:00 +0000") - 1) /* fixed length of DATE_FMT output in the C locale */
+
 #define EQ(a, b) (strcmp(a, b) == 0)
 
 #define SPF_CODE_NEUTRAL 1
@@ -91,6 +94,7 @@ typedef struct _to
   char *rcpt_to;
   char *mboxname;
   FILE *mailbox;
+  long date_pos; /* file offset of the Delivery-Date value */
   uid_t uid;
   gid_t gid;
   bool good;
@@ -685,9 +689,12 @@ void trace_headers(recipient *r)
     return;
 
   time(&now);
-  strftime(date, sizeof(date), "%a, %d %b %Y %H:%M:%S %z (%Z)", localtime(&now));
+  strftime(date, sizeof(date), DATE_FMT " (%Z)", localtime(&now));
   fprintf(r->mailbox, "Return-Path: <%s>\r\n", mail);
   fprintf(r->mailbox, "Delivered-To: %s\r\n", r->email);
+  fprintf(r->mailbox, "Delivery-Date: ");
+  r->date_pos = ftell(r->mailbox);
+  fprintf(r->mailbox, "%*s\r\n", (int)DATE_LEN, ""); /* blank until stamp_delivery_date() */
   fprintf(r->mailbox, "Received: from helo=%s [%s]\r\n", helo, peer);
   fprintf(r->mailbox, "\tusing %s\r\n", peer_tls_info);
   fprintf(r->mailbox, "\tby %s [%s]:%s with %s (%s %s) id %s\r\n", hostname, myip, myport, esmtp ? "ESMTP" : "SMTP", PROGRAMNAME, VERSION_STR, id);
@@ -695,6 +702,18 @@ void trace_headers(recipient *r)
 
   if (spf_header[0] != 0)
     fprintf(r->mailbox, "\r\n%s", spf_header);
+}
+
+/* fill the blank Delivery-Date value reserved by trace_headers(). leaves the file position inside the headers. */
+bool stamp_delivery_date(recipient *r)
+{
+  time_t now;
+  char date[DATE_LEN + 1];
+
+  time(&now);
+  return strftime(date, sizeof(date), DATE_FMT, localtime(&now)) == DATE_LEN
+    && fseek(r->mailbox, r->date_pos, SEEK_SET) == 0
+    && fwrite(date, 1, DATE_LEN, r->mailbox) == DATE_LEN;
 }
 
 bool samefile(const char *f1, const char *f2)
@@ -957,6 +976,13 @@ bool free_recipients()
     ok_link = true;
     if (r->mailbox)
     {
+      /* |size| is non-zero when the message data is received and the file is going to be delivered */
+      if (size && !stamp_delivery_date(r))
+      {
+        syslog(LOG_ERR, "can't write Delivery-Date: %s: %s", r->mboxname, strerror(errno));
+        ok_write = false;
+        overall_result = false;
+      }
       int ok = fclose(r->mailbox);
       if (ok != 0)
       {
