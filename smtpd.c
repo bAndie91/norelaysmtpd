@@ -692,6 +692,7 @@ void trace_headers(recipient *r)
   strftime(date, sizeof(date), DATE_FMT " (%Z)", localtime(&now));
   fprintf(r->mailbox, "Return-Path: <%s>\r\n", mail);
   fprintf(r->mailbox, "Delivered-To: %s\r\n", r->email);
+  fprintf(r->mailbox, "Envelope-To: %s\r\n", r->rcpt_to);
   fprintf(r->mailbox, "Delivery-Date: ");
   r->date_pos = ftell(r->mailbox);
   fprintf(r->mailbox, "%*s\r\n", (int)DATE_LEN, ""); /* blank until stamp_delivery_date() */
